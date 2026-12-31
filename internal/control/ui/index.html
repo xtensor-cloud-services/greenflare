@@ -1,0 +1,1008 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Greenflare Control Panel</title>
+  <style>
+    :root {
+      --bg: #0b1116;
+      --surface: #121a22;
+      --surface-2: #18232d;
+      --border: #253442;
+      --text: #e6edf3;
+      --muted: #8b9bb0;
+      --green: #22c55e;
+      --green-dim: rgba(34, 197, 94, 0.14);
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --blue: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 24px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+    .dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 12px var(--green);
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 20px 24px 40px;
+      display: grid;
+      gap: 20px;
+    }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .stat-label {
+      font-size: 12px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .stat-val {
+      margin-top: 6px;
+      font-size: 24px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+    .tab-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      padding: 7px 14px;
+      border-radius: 7px;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--green-dim);
+      color: var(--green);
+      border-color: rgba(34, 197, 94, 0.4);
+    }
+    .main-grid {
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 860px) {
+      .main-grid { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .card-header {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .card-body { padding: 16px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    input, select, textarea {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 13px;
+      outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--green); }
+    button {
+      background: var(--green);
+      color: #06210f;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { filter: brightness(1.08); }
+    button.secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    button.danger {
+      background: transparent;
+      color: var(--red);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      padding: 4px 8px;
+      font-size: 12px;
+    }
+    .zone-list {
+      list-style: none;
+      margin: 12px 0 0;
+      padding: 0;
+      display: grid;
+      gap: 6px;
+    }
+    .zone-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      border: 1px solid transparent;
+      font-size: 13px;
+    }
+    .zone-item:hover { background: var(--surface-2); }
+    .zone-item.active {
+      background: var(--green-dim);
+      border-color: rgba(34, 197, 94, 0.45);
+      color: var(--green);
+      font-weight: 600;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .badge-green { background: var(--green-dim); color: var(--green); }
+    .badge-grey { background: var(--surface-2); color: var(--muted); }
+    .badge-blue { background: rgba(56, 189, 248, 0.14); color: var(--blue); }
+    .badge-amber { background: rgba(245, 158, 11, 0.14); color: var(--amber); }
+    .badge-red { background: rgba(239, 68, 68, 0.14); color: var(--red); }
+    .error-banner {
+      display: none;
+      padding: 10px 14px;
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      border-radius: 8px;
+      color: #fecaca;
+      font-size: 13px;
+    }
+    .muted { color: var(--muted); font-size: 13px; }
+    .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+    .drawer {
+      margin-top: 14px;
+      padding: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="dot"></span>
+      <span>Greenflare</span>
+    </div>
+    <div class="header-actions">
+      <span id="snap-ver">Snapshot v-</span>
+      <button class="secondary" onclick="purgeCache()">Purge Cache</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div id="err" class="error-banner"></div>
+
+    <div class="stats-grid">
+      <div class="stat-card"><div class="stat-label">Total Queries</div><div class="stat-val" id="st-total">0</div></div>
+      <div class="stat-card"><div class="stat-label">Authoritative</div><div class="stat-val" id="st-auth">0</div></div>
+      <div class="stat-card"><div class="stat-label">Cache Hits</div><div class="stat-val" id="st-cache">0</div></div>
+      <div class="stat-card"><div class="stat-label">Upstream</div><div class="stat-val" id="st-up">0</div></div>
+      <div class="stat-card"><div class="stat-label">Blocked</div><div class="stat-val" id="st-blk">0</div></div>
+      <div class="stat-card"><div class="stat-label">NXDOMAIN</div><div class="stat-val" id="st-nx">0</div></div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('dns', this)">DNS &amp; Zones</button>
+      <button class="tab-btn" onclick="switchTab('rules', this)">Firewall Rules</button>
+      <button class="tab-btn" onclick="switchTab('email', this)">Email</button>
+      <button class="tab-btn" onclick="switchTab('analytics', this)">Analytics &amp; Explorer</button>
+      <button class="tab-btn" onclick="switchTab('audit', this)">Audit Log</button>
+    </div>
+
+    <div id="tab-dns">
+      <div class="main-grid">
+        <div class="card">
+          <div class="card-header">Zones</div>
+          <div class="card-body">
+            <form class="row" onsubmit="createZone(event)">
+              <input id="new-zone" placeholder="example.com" style="flex:1;min-width:120px" required />
+              <button type="submit">Add</button>
+            </form>
+            <ul id="zone-list" class="zone-list"></ul>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <span id="records-title">Select a zone</span>
+            <div id="zone-tools" class="row" style="display:none">
+              <button class="secondary" onclick="setupEmailDNS()">Setup Email DNS</button>
+              <button class="secondary" onclick="exportBIND()">Export BIND</button>
+              <button class="secondary" onclick="toggleDrawer('bind-drawer')">Import BIND</button>
+              <button class="secondary" onclick="toggleRevisions()">Revisions</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div id="bind-drawer" class="drawer">
+              <div class="muted" style="margin-bottom:8px">Paste RFC 1035 BIND records to import into this zone:</div>
+              <textarea id="bind-text" rows="5" style="width:100%;font-family:monospace" placeholder="api 300 IN A 192.0.2.20"></textarea>
+              <div class="row" style="margin-top:8px">
+                <button onclick="importBIND()">Import Records</button>
+                <button class="secondary" onclick="toggleDrawer('bind-drawer')">Cancel</button>
+              </div>
+            </div>
+
+            <div id="rev-drawer" class="drawer">
+              <div class="muted" style="margin-bottom:8px">Zone revision history (click Rollback to restore):</div>
+              <div id="rev-list"></div>
+            </div>
+
+            <form id="rec-form" class="row" style="margin:12px 0 14px;display:none" onsubmit="createRecord(event)">
+              <input id="rec-name" placeholder="@ or sub" style="width:110px" />
+              <select id="rec-type">
+                <option>A</option>
+                <option>AAAA</option>
+                <option>CNAME</option>
+                <option>TXT</option>
+                <option>MX</option>
+                <option>NS</option>
+              </select>
+              <input id="rec-content" placeholder="192.0.2.10" style="flex:1;min-width:140px" required />
+              <input id="rec-ttl" type="number" value="300" min="1" style="width:75px" title="TTL" />
+              <label class="check"><input id="rec-proxied" type="checkbox" /> Green-Cloud</label>
+              <button type="submit">Add Record</button>
+            </form>
+            <div style="overflow-x:auto">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Type</th>
+                    <th>Content</th>
+                    <th>TTL</th>
+                    <th>Proxy</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="rec-body">
+                  <tr><td colspan="6" class="muted">No zone selected.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="tab-rules" style="display:none">
+      <div class="card">
+        <div class="card-header">DNS Firewall &amp; Sinkhole Rules</div>
+        <div class="card-body">
+          <form class="row" style="margin-bottom:14px" onsubmit="createRule(event)">
+            <input id="rule-prio" type="number" value="100" style="width:75px" title="Priority" />
+            <input id="rule-name" placeholder="Block tracker" style="width:150px" required />
+            <select id="rule-match">
+              <option value="suffix">Domain Suffix</option>
+              <option value="exact">Exact Domain</option>
+              <option value="cidr">Client CIDR</option>
+            </select>
+            <input id="rule-pattern" placeholder="ads.example.com" style="flex:1;min-width:150px" required />
+            <select id="rule-action">
+              <option value="block">Block (NXDOMAIN)</option>
+              <option value="sinkhole">Sinkhole IP</option>
+              <option value="allow">Allow</option>
+            </select>
+            <input id="rule-target" placeholder="0.0.0.0 (sinkhole)" style="width:140px" />
+            <button type="submit">Add Rule</button>
+          </form>
+          <table>
+            <thead>
+              <tr>
+                <th>Priority</th>
+                <th>Name</th>
+                <th>Match</th>
+                <th>Pattern</th>
+                <th>Action</th>
+                <th>Target</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="rules-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div id="tab-email" style="display:none">
+      <div style="display:grid;gap:20px">
+        <div class="main-grid">
+          <div class="card">
+            <div class="card-header">Send Test / Outbound Email</div>
+            <div class="card-body">
+              <form style="display:grid;gap:8px" onsubmit="sendEmail(event)">
+                <input id="em-from" placeholder="noreply@example.com" required />
+                <input id="em-to" placeholder="user@dest.com" required />
+                <input id="em-subj" placeholder="Subject" required />
+                <textarea id="em-body" rows="4" placeholder="Message body..." required></textarea>
+                <button type="submit">Send Email</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">Email Routing Rules (Inbound Forwarding)</div>
+            <div class="card-body">
+              <form class="row" style="margin-bottom:12px" onsubmit="createEmailRoute(event)">
+                <select id="er-zone" style="width:160px"></select>
+                <input id="er-src" placeholder="hello@example.com or *@example.com" style="flex:1;min-width:180px" required />
+                <input id="er-dst" placeholder="inbox@gmail.com" style="flex:1;min-width:160px" required />
+                <button type="submit">Add Route</button>
+              </form>
+              <table>
+                <thead><tr><th>Source</th><th>Destination</th><th></th></tr></thead>
+                <tbody id="er-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">Email Delivery Logs</div>
+          <table>
+            <thead><tr><th>Time</th><th>Direction</th><th>From</th><th>To</th><th>Subject</th><th>Status</th><th>Detail</th></tr></thead>
+            <tbody id="el-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div id="tab-analytics" style="display:none">
+      <div style="display:grid;gap:20px">
+        <div class="card">
+          <div class="card-header">
+            <span>Query Traffic (Last 30 Minutes)</span>
+            <div class="row">
+              <span class="badge badge-green" id="pct-p50">p50: -</span>
+              <span class="badge badge-blue" id="pct-p95">p95: -</span>
+              <span class="badge badge-amber" id="pct-p99">p99: -</span>
+              <button class="secondary" onclick="loadAnalytics()">Refresh</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <svg id="ts-chart" viewBox="0 0 800 180" style="width:100%;height:180px;display:block;background:#0b1116;border-radius:8px;border:1px solid var(--border)"></svg>
+          </div>
+        </div>
+
+        <div class="main-grid">
+          <div class="card">
+            <div class="card-header">Top Queried Domains</div>
+            <table>
+              <thead><tr><th>Domain</th><th>Queries</th></tr></thead>
+              <tbody id="top-domains-body"></tbody>
+            </table>
+          </div>
+
+          <div class="card">
+            <div class="card-header">Query Explorer</div>
+            <div class="card-body">
+              <form class="row" style="margin-bottom:12px" onsubmit="event.preventDefault();loadQueryExplorer()">
+                <input id="q-filter" placeholder="Filter domain..." style="flex:1;min-width:160px" />
+                <select id="q-outcome">
+                  <option value="">All Outcomes</option>
+                  <option value="auth">auth</option>
+                  <option value="cache">cache</option>
+                  <option value="upstream">upstream</option>
+                  <option value="blocked">blocked</option>
+                  <option value="sinkhole">sinkhole</option>
+                  <option value="nxdomain">nxdomain</option>
+                </select>
+                <button type="submit">Search</button>
+              </form>
+              <div style="overflow-x:auto">
+                <table>
+                  <thead><tr><th>Time</th><th>Client</th><th>Domain</th><th>Type</th><th>Outcome</th><th>Latency</th></tr></thead>
+                  <tbody id="explorer-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="tab-audit" style="display:none">
+      <div class="card">
+        <div class="card-header">Control Plane Audit Log</div>
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Actor</th>
+              <th>Action</th>
+              <th>Target</th>
+              <th>Detail</th>
+            </tr>
+          </thead>
+          <tbody id="audit-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <span>Live Query Log</span>
+        <span class="muted">Auto-refreshing</span>
+      </div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Client</th>
+              <th>Domain</th>
+              <th>Type</th>
+              <th>Outcome</th>
+              <th>Latency</th>
+            </tr>
+          </thead>
+          <tbody id="log-body">
+            <tr><td colspan="6" class="muted">Waiting for DNS queries...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let zones = [];
+    let selectedZoneId = null;
+
+    function showErr(msg) {
+      const el = document.getElementById('err');
+      if (!msg) { el.style.display = 'none'; return; }
+      el.textContent = msg;
+      el.style.display = 'block';
+    }
+
+    function switchTab(name, btn) {
+      for (const id of ['dns', 'rules', 'email', 'analytics', 'audit']) {
+        document.getElementById('tab-' + id).style.display = id === name ? 'block' : 'none';
+      }
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      if (name === 'rules') loadRules();
+      if (name === 'email') loadEmail();
+      if (name === 'analytics') loadAnalytics();
+      if (name === 'audit') loadAudit();
+    }
+
+    function toggleDrawer(id) {
+      const el = document.getElementById(id);
+      el.style.display = el.style.display === 'block' ? 'none' : 'block';
+    }
+
+    async function api(path, opts) {
+      showErr('');
+      const res = await fetch(path, opts);
+      if (res.status === 204) return null;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      return data;
+    }
+
+    async function loadZones() {
+      try {
+        zones = await api('/api/v1/zones');
+        if (!selectedZoneId && zones.length > 0) selectedZoneId = zones[0].ID;
+        if (selectedZoneId && !zones.some(z => z.ID === selectedZoneId)) {
+          selectedZoneId = zones.length ? zones[0].ID : null;
+        }
+        renderZones();
+        await loadRecords();
+      } catch (e) { showErr(e.message); }
+    }
+
+    function renderZones() {
+      const ul = document.getElementById('zone-list');
+      ul.innerHTML = '';
+      if (!zones.length) {
+        ul.innerHTML = '<li class="muted">No zones yet.</li>';
+        return;
+      }
+      for (const z of zones) {
+        const li = document.createElement('li');
+        li.className = 'zone-item' + (z.ID === selectedZoneId ? ' active' : '');
+        li.onclick = () => { selectedZoneId = z.ID; renderZones(); loadRecords(); };
+        li.innerHTML = `<span>${z.Name}</span><button class="danger" onclick="deleteZone(event, ${z.ID})">Delete</button>`;
+        ul.appendChild(li);
+      }
+    }
+
+    async function createZone(e) {
+      e.preventDefault();
+      const input = document.getElementById('new-zone');
+      try {
+        const z = await api('/api/v1/zones', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({name: input.value.trim()})
+        });
+        input.value = '';
+        selectedZoneId = z.ID;
+        await loadZones();
+        await loadStats();
+      } catch (err) { showErr(err.message); }
+    }
+
+    async function deleteZone(e, id) {
+      e.stopPropagation();
+      try {
+        await api(`/api/v1/zones/${id}`, {method: 'DELETE'});
+        await loadZones();
+        await loadStats();
+      } catch (err) { showErr(err.message); }
+    }
+
+    async function loadRecords() {
+      const form = document.getElementById('rec-form');
+      const tools = document.getElementById('zone-tools');
+      const title = document.getElementById('records-title');
+      const body = document.getElementById('rec-body');
+      const zone = zones.find(z => z.ID === selectedZoneId);
+      if (!zone) {
+        form.style.display = 'none';
+        tools.style.display = 'none';
+        title.textContent = 'Select a zone';
+        body.innerHTML = '<tr><td colspan="6" class="muted">No zone selected.</td></tr>';
+        return;
+      }
+      form.style.display = 'flex';
+      tools.style.display = 'flex';
+      title.textContent = `${zone.Name} (rev ${zone.Revision})`;
+      try {
+        const recs = await api(`/api/v1/zones/${zone.ID}/records`);
+        if (!recs.length) {
+          body.innerHTML = '<tr><td colspan="6" class="muted">No records in this zone.</td></tr>';
+          return;
+        }
+        body.innerHTML = recs.map(r => `
+          <tr>
+            <td>${r.Name}</td>
+            <td><span class="badge badge-blue">${r.Type}</span></td>
+            <td>${r.Content}</td>
+            <td>${r.TTL}s</td>
+            <td>${r.Proxied ? '<span class="badge badge-green">Proxied</span>' : '<span class="badge badge-grey">DNS Only</span>'}</td>
+            <td style="text-align:right"><button class="danger" onclick="deleteRecord(${r.ID})">Delete</button></td>
+          </tr>
+        `).join('');
+      } catch (err) { showErr(err.message); }
+    }
+
+    async function createRecord(e) {
+      e.preventDefault();
+      if (!selectedZoneId) return;
+      try {
+        await api(`/api/v1/zones/${selectedZoneId}/records`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            name: document.getElementById('rec-name').value.trim() || '@',
+            type: document.getElementById('rec-type').value,
+            content: document.getElementById('rec-content').value.trim(),
+            ttl: parseInt(document.getElementById('rec-ttl').value, 10) || 300,
+            proxied: document.getElementById('rec-proxied').checked
+          })
+        });
+        document.getElementById('rec-name').value = '';
+        document.getElementById('rec-content').value = '';
+        await loadZones();
+        await loadStats();
+      } catch (err) { showErr(err.message); }
+    }
+
+    async function deleteRecord(id) {
+      try {
+        await api(`/api/v1/records/${id}`, {method: 'DELETE'});
+        await loadZones();
+        await loadStats();
+      } catch (err) { showErr(err.message); }
+    }
+
+    function exportBIND() {
+      if (!selectedZoneId) return;
+      window.open(`/api/v1/zones/${selectedZoneId}/export`, '_blank');
+    }
+
+    async function importBIND() {
+      if (!selectedZoneId) return;
+      const text = document.getElementById('bind-text').value;
+      try {
+        await api(`/api/v1/zones/${selectedZoneId}/import`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({zone_file: text})
+        });
+        document.getElementById('bind-text').value = '';
+        document.getElementById('bind-drawer').style.display = 'none';
+        await loadZones();
+        await loadStats();
+      } catch (err) { showErr(err.message); }
+    }
+
+    async function toggleRevisions() {
+      const el = document.getElementById('rev-drawer');
+      if (el.style.display === 'block') { el.style.display = 'none'; return; }
+      el.style.display = 'block';
+      if (!selectedZoneId) return;
+      try {
+        const revs = await api(`/api/v1/zones/${selectedZoneId}/revisions`);
+        const list = document.getElementById('rev-list');
+        if (!revs.length) { list.innerHTML = '<div class="muted">No revisions recorded yet.</div>'; return; }
+        list.innerHTML = revs.map(rv => `
+          <div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)">
+            <span>Revision ${rv.Revision} (${(rv.Records || []).length} records) <span class="muted">${new Date(rv.CreatedAt).toLocaleString()}</span></span>
+            <button class="secondary" onclick="rollbackZone(${rv.Revision})">Rollback</button>
+          </div>
+        `).join('');
+      } catch (err) { showErr(err.message); }
+    }
+
+    async function rollbackZone(rev) {
+      if (!selectedZoneId) return;
+      try {
+        await api(`/api/v1/zones/${selectedZoneId}/rollback`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({revision: rev})
+        });
+        document.getElementById('rev-drawer').style.display = 'none';
+        await loadZones();
+        await loadStats();
+      } catch (err) { showErr(err.message); }
+    }
+
+    async function loadRules() {
+      try {
+        const rules = await api('/api/v1/rules');
+        const body = document.getElementById('rules-body');
+        if (!rules.length) {
+          body.innerHTML = '<tr><td colspan="7" class="muted">No rules configured.</td></tr>';
+          return;
+        }
+        body.innerHTML = rules.map(r => `
+          <tr>
+            <td>${r.Priority}</td>
+            <td>${r.Name}</td>
+            <td><span class="badge badge-grey">${r.MatchType}</span></td>
+            <td>${r.Pattern}</td>
+            <td><span class="badge ${r.Action === 'allow' ? 'badge-green' : 'badge-red'}">${r.Action}</span></td>
+            <td>${r.Target || '-'}</td>
+            <td style="text-align:right"><button class="danger" onclick="deleteRule(${r.ID})">Delete</button></td>
+          </tr>
+        `).join('');
+      } catch (err) { showErr(err.message); }
+    }
+
+    async function createRule(e) {
+      e.preventDefault();
+      try {
+        await api('/api/v1/rules', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            priority: parseInt(document.getElementById('rule-prio').value, 10) || 100,
+            name: document.getElementById('rule-name').value.trim(),
+            match_type: document.getElementById('rule-match').value,
+            pattern: document.getElementById('rule-pattern').value.trim(),
+            action: document.getElementById('rule-action').value,
+            target: document.getElementById('rule-target').value.trim()
+          })
+        });
+        document.getElementById('rule-name').value = '';
+        document.getElementById('rule-pattern').value = '';
+        document.getElementById('rule-target').value = '';
+        await loadRules();
+      } catch (err) { showErr(err.message); }
+    }
+
+    async function deleteRule(id) {
+      try {
+        await api(`/api/v1/rules/${id}`, {method: 'DELETE'});
+        await loadRules();
+      } catch (err) { showErr(err.message); }
+    }
+
+    async function setupEmailDNS() {
+      if (!selectedZoneId) return;
+      try {
+        await api(`/api/v1/zones/${selectedZoneId}/email-dns`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({})
+        });
+        await loadZones();
+        await loadStats();
+      } catch (err) { showErr(err.message); }
+    }
+
+    async function loadEmail() {
+      const sel = document.getElementById('er-zone');
+      sel.innerHTML = zones.map(z => `<option value="${z.ID}">${z.Name}</option>`).join('');
+      try {
+        const [routes, logs] = await Promise.all([
+          api('/api/v1/email/routes'),
+          api('/api/v1/email/logs')
+        ]);
+        const rb = document.getElementById('er-body');
+        rb.innerHTML = routes.length ? routes.map(r => `
+          <tr>
+            <td>${r.Source}</td>
+            <td>${r.Destination}</td>
+            <td style="text-align:right"><button class="danger" onclick="deleteEmailRoute(${r.ID})">Delete</button></td>
+          </tr>
+        `).join('') : '<tr><td colspan="3" class="muted">No email routes yet.</td></tr>';
+
+        const lb = document.getElementById('el-body');
+        lb.innerHTML = logs.length ? logs.map(l => `
+          <tr>
+            <td class="muted">${new Date(l.CreatedAt).toLocaleString()}</td>
+            <td><span class="badge badge-blue">${l.Direction}</span></td>
+            <td>${l.Sender}</td>
+            <td>${l.Recipient}</td>
+            <td>${l.Subject || '-'}</td>
+            <td><span class="badge ${l.Status === 'failed' ? 'badge-red' : 'badge-green'}">${l.Status}</span></td>
+            <td class="muted">${l.Detail || '-'}</td>
+          </tr>
+        `).join('') : '<tr><td colspan="7" class="muted">No email activity yet.</td></tr>';
+      } catch (err) { showErr(err.message); }
+    }
+
+    async function createEmailRoute(e) {
+      e.preventDefault();
+      const zoneId = parseInt(document.getElementById('er-zone').value, 10);
+      if (!zoneId) { showErr('Create a DNS zone first'); return; }
+      try {
+        await api('/api/v1/email/routes', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            zone_id: zoneId,
+            source: document.getElementById('er-src').value.trim(),
+            destination: document.getElementById('er-dst').value.trim()
+          })
+        });
+        document.getElementById('er-src').value = '';
+        document.getElementById('er-dst').value = '';
+        await loadEmail();
+      } catch (err) { showErr(err.message); }
+    }
+
+    async function deleteEmailRoute(id) {
+      try {
+        await api(`/api/v1/email/routes/${id}`, {method: 'DELETE'});
+        await loadEmail();
+      } catch (err) { showErr(err.message); }
+    }
+
+    async function sendEmail(e) {
+      e.preventDefault();
+      try {
+        await api('/api/v1/email/send', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            from: document.getElementById('em-from').value.trim(),
+            to: document.getElementById('em-to').value.trim(),
+            subject: document.getElementById('em-subj').value.trim(),
+            body: document.getElementById('em-body').value
+          })
+        });
+        document.getElementById('em-subj').value = '';
+        document.getElementById('em-body').value = '';
+        await loadEmail();
+      } catch (err) { showErr(err.message); }
+    }
+
+    async function loadAnalytics() {
+      try {
+        const [series, top] = await Promise.all([
+          api('/api/v1/analytics/timeseries?minutes=30'),
+          api('/api/v1/analytics/top')
+        ]);
+        const p = top.percentiles || {};
+        document.getElementById('pct-p50').textContent = `p50: ${p.p50_us ?? 0} us`;
+        document.getElementById('pct-p95').textContent = `p95: ${p.p95_us ?? 0} us`;
+        document.getElementById('pct-p99').textContent = `p99: ${p.p99_us ?? 0} us`;
+
+        renderChart(series || []);
+        const tbody = document.getElementById('top-domains-body');
+        const domains = top.domains || [];
+        tbody.innerHTML = domains.length
+          ? domains.map(d => `<tr><td>${d.qname}</td><td>${d.count}</td></tr>`).join('')
+          : '<tr><td colspan="2" class="muted">No data yet.</td></tr>';
+        await loadQueryExplorer();
+      } catch (err) { showErr(err.message); }
+    }
+
+    function renderChart(series) {
+      const svg = document.getElementById('ts-chart');
+      if (!series.length) {
+        svg.innerHTML = '<text x="400" y="95" text-anchor="middle" fill="#8b9bb0" font-size="13">No time-series data yet</text>';
+        return;
+      }
+      const w = 800, h = 180, pad = 20;
+      const maxVal = Math.max(1, ...series.map(b => b.total));
+      const barW = Math.max(6, Math.min(28, (w - pad * 2) / series.length - 4));
+      let bars = '';
+      series.forEach((b, i) => {
+        const x = pad + i * ((w - pad * 2) / series.length);
+        const totalH = (b.total / maxVal) * (h - pad * 2);
+        const blkH = (b.blocked / maxVal) * (h - pad * 2);
+        bars += `<rect x="${x.toFixed(1)}" y="${(h - pad - totalH).toFixed(1)}" width="${barW.toFixed(1)}" height="${totalH.toFixed(1)}" rx="2" fill="#22c55e" opacity="0.75"><title>${new Date(b.bucket_ts * 1000).toLocaleTimeString()}: ${b.total} queries</title></rect>`;
+        if (blkH > 0) {
+          bars += `<rect x="${x.toFixed(1)}" y="${(h - pad - blkH).toFixed(1)}" width="${barW.toFixed(1)}" height="${blkH.toFixed(1)}" rx="2" fill="#ef4444" />`;
+        }
+      });
+      svg.innerHTML = bars;
+    }
+
+    async function loadQueryExplorer() {
+      try {
+        const q = encodeURIComponent(document.getElementById('q-filter').value.trim());
+        const o = encodeURIComponent(document.getElementById('q-outcome').value);
+        const logs = await api(`/api/v1/analytics/logs?qname=${q}&outcome=${o}`);
+        const tbody = document.getElementById('explorer-body');
+        tbody.innerHTML = logs.length ? logs.map(l => `
+          <tr>
+            <td class="muted">${new Date(l.time).toLocaleTimeString()}</td>
+            <td>${l.client || '-'}</td>
+            <td>${l.qname}</td>
+            <td><span class="badge badge-grey">${l.qtype}</span></td>
+            <td>${outcomeBadge(l.outcome)}</td>
+            <td class="muted">${l.latency_us} us</td>
+          </tr>
+        `).join('') : '<tr><td colspan="6" class="muted">No matching queries.</td></tr>';
+      } catch (err) { showErr(err.message); }
+    }
+
+    async function loadAudit() {
+      try {
+        const logs = await api('/api/v1/audit');
+        const body = document.getElementById('audit-body');
+        if (!logs.length) {
+          body.innerHTML = '<tr><td colspan="5" class="muted">No audit events yet.</td></tr>';
+          return;
+        }
+        body.innerHTML = logs.map(a => `
+          <tr>
+            <td class="muted">${new Date(a.CreatedAt).toLocaleString()}</td>
+            <td>${a.Actor}</td>
+            <td><span class="badge badge-blue">${a.Action}</span></td>
+            <td>${a.Target}</td>
+            <td class="muted">${a.Detail || '-'}</td>
+          </tr>
+        `).join('');
+      } catch (err) { showErr(err.message); }
+    }
+
+    async function purgeCache() {
+      try {
+        await api('/api/v1/cache/purge', {method: 'POST'});
+      } catch (err) { showErr(err.message); }
+    }
+
+    function outcomeBadge(o) {
+      if (o === 'auth') return '<span class="badge badge-green">AUTH</span>';
+      if (o === 'cache' || o === 'cache-stale') return `<span class="badge badge-blue">${o.toUpperCase()}</span>`;
+      if (o === 'upstream') return '<span class="badge badge-amber">UPSTREAM</span>';
+      return `<span class="badge badge-red">${o.toUpperCase()}</span>`;
+    }
+
+    async function loadStats() {
+      try {
+        const data = await fetch('/api/v1/stats').then(r => r.json());
+        document.getElementById('snap-ver').textContent = `Snapshot v${data.snapshot_version}`;
+        const s = data.stats || {};
+        document.getElementById('st-total').textContent = s.total ?? 0;
+        document.getElementById('st-auth').textContent = s.auth ?? 0;
+        document.getElementById('st-cache').textContent = s.cache ?? 0;
+        document.getElementById('st-up').textContent = s.upstream ?? 0;
+        document.getElementById('st-blk').textContent = (s.blocked ?? 0) + (s.rate_limited ?? 0);
+        document.getElementById('st-nx').textContent = s.nxdomain ?? 0;
+
+        const recent = s.recent || [];
+        const tbody = document.getElementById('log-body');
+        if (!recent.length) return;
+        tbody.innerHTML = recent.slice(0, 25).map(q => `
+          <tr>
+            <td class="muted">${new Date(q.time).toLocaleTimeString()}</td>
+            <td>${q.client || '-'}</td>
+            <td>${q.qname}</td>
+            <td><span class="badge badge-grey">${q.qtype}</span></td>
+            <td>${outcomeBadge(q.outcome)}</td>
+            <td class="muted">${q.latency_us} us</td>
+          </tr>
+        `).join('');
+      } catch (_) {}
+    }
+
+    loadZones();
+    loadStats();
+    setInterval(loadStats, 2000);
+  </script>
+</body>
+</html>
