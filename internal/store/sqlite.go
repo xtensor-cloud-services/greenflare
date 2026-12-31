@@ -85,6 +85,18 @@ CREATE TABLE IF NOT EXISTS email_logs (
 	detail     TEXT NOT NULL DEFAULT '',
 	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS http_rules (
+	id         INTEGER PRIMARY KEY AUTOINCREMENT,
+	priority   INTEGER NOT NULL DEFAULT 100,
+	name       TEXT NOT NULL,
+	field      TEXT NOT NULL,
+	operator   TEXT NOT NULL,
+	pattern    TEXT NOT NULL,
+	action     TEXT NOT NULL,
+	enabled    INTEGER NOT NULL DEFAULT 1,
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 `
 
 type SQLiteStore struct {
@@ -723,6 +735,74 @@ func (s *SQLiteStore) ListEmailLogs(ctx context.Context, limit int) ([]EmailLog,
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+func (s *SQLiteStore) CreateHTTPRule(ctx context.Context, rule HTTPRule) (HTTPRule, error) {
+	if rule.Priority == 0 {
+		rule.Priority = 100
+	}
+	rule.Field = strings.ToLower(strings.TrimSpace(rule.Field))
+	rule.Operator = strings.ToLower(strings.TrimSpace(rule.Operator))
+	rule.Action = strings.ToLower(strings.TrimSpace(rule.Action))
+	now := time.Now().UTC()
+	enabled := 0
+	if rule.Enabled {
+		enabled = 1
+	}
+
+	res, err := s.db.ExecContext(ctx,
+		`INSERT INTO http_rules (priority, name, field, operator, pattern, action, enabled, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		rule.Priority, rule.Name, rule.Field, rule.Operator, rule.Pattern, rule.Action, enabled, now,
+	)
+	if err != nil {
+		return HTTPRule{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return HTTPRule{}, err
+	}
+	rule.ID = id
+	rule.CreatedAt = now
+	return rule, nil
+}
+
+func (s *SQLiteStore) ListHTTPRules(ctx context.Context) ([]HTTPRule, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, priority, name, field, operator, pattern, action, enabled, created_at
+		 FROM http_rules ORDER BY priority ASC, id ASC`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []HTTPRule
+	for rows.Next() {
+		var r HTTPRule
+		var enabled int
+		if err := rows.Scan(&r.ID, &r.Priority, &r.Name, &r.Field, &r.Operator, &r.Pattern, &r.Action, &enabled, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		r.Enabled = enabled != 0
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) DeleteHTTPRule(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM http_rules WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *SQLiteStore) LoadSnapshotData(ctx context.Context) ([]Zone, error) {

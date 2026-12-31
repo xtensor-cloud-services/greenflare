@@ -11,13 +11,15 @@ import (
 
 	gfdns "github.com/greenflare/greenflare/internal/dns"
 	"github.com/greenflare/greenflare/internal/policy"
+	"github.com/greenflare/greenflare/internal/proxy"
 	"github.com/greenflare/greenflare/internal/store"
 )
 
 type EdgeSnapshotPayload struct {
-	Version uint64       `json:"version"`
-	Zones   []store.Zone `json:"zones"`
-	Rules   []store.Rule `json:"rules"`
+	Version  uint64           `json:"version"`
+	Zones    []store.Zone     `json:"zones"`
+	Rules    []store.Rule     `json:"rules"`
+	WAFRules []store.HTTPRule `json:"waf_rules"`
 }
 
 func (s *Server) handleEdgeSnapshot(w http.ResponseWriter, r *http.Request) {
@@ -38,12 +40,18 @@ func (s *Server) handleEdgeSnapshot(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	wafRules, err := s.Store.ListHTTPRules(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 
 	w.Header().Set("ETag", etag)
 	writeJSON(w, http.StatusOK, EdgeSnapshotPayload{
-		Version: ver,
-		Zones:   zones,
-		Rules:   rules,
+		Version:  ver,
+		Zones:    zones,
+		Rules:    rules,
+		WAFRules: wafRules,
 	})
 }
 
@@ -53,6 +61,7 @@ func SyncLoop(
 	apiToken string,
 	snapshots *gfdns.SnapshotStore,
 	policies *policy.PolicyStore,
+	waf *proxy.WAFStore,
 	interval time.Duration,
 	logger *slog.Logger,
 ) {
@@ -106,6 +115,12 @@ func SyncLoop(
 		if policies != nil {
 			if err := policies.Swap(payload.Rules); err != nil {
 				logger.Warn("edge policy swap failed", "err", err)
+				return
+			}
+		}
+		if waf != nil {
+			if err := waf.Swap(payload.WAFRules); err != nil {
+				logger.Warn("edge waf swap failed", "err", err)
 				return
 			}
 		}

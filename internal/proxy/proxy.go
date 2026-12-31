@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	gfdns "github.com/greenflare/greenflare/internal/dns"
+	"github.com/greenflare/greenflare/internal/policy"
 )
 
 type cachedResp struct {
@@ -28,9 +30,15 @@ type cachedResp struct {
 }
 
 type Server struct {
-	ListenAddr string
-	Snapshots  *gfdns.SnapshotStore
-	Logger     *slog.Logger
+	ListenAddr     string
+	TLSListenAddr  string
+	TLSCertFile    string
+	TLSKeyFile     string
+	OriginInsecure bool
+	Snapshots      *gfdns.SnapshotStore
+	WAF            *WAFStore
+	Limiter        *policy.RateLimiter
+	Logger         *slog.Logger
 
 	mu    sync.RWMutex
 	cache map[string]cachedResp
@@ -49,26 +57,70 @@ func NewServer(listenAddr string, snapshots *gfdns.SnapshotStore, logger *slog.L
 }
 
 func (s *Server) Start(ctx context.Context) error {
-	srv := &http.Server{
-		Addr:              s.ListenAddr,
-		Handler:           s.Handler(),
-		ReadHeaderTimeout: 5 * time.Second,
+	h := s.Handler()
+	errCh := make(chan error, 2)
+	var wg sync.WaitGroup
+
+	if s.ListenAddr != "" {
+		srv := &http.Server{
+			Addr:              s.ListenAddr,
+			Handler:           h,
+			ReadHeaderTimeout: 5 * time.Second,
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s.Logger.Info("edge proxy listening", "addr", s.ListenAddr, "tls", false)
+			if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errCh <- err
+			}
+		}()
+		go func() {
+			<-ctx.Done()
+			shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = srv.Shutdown(shutCtx)
+		}()
 	}
 
-	errCh := make(chan error, 1)
-	go func() {
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errCh <- err
+	if s.TLSListenAddr != "" {
+		cert, err := loadOrGenerateTLS(s.TLSCertFile, s.TLSKeyFile)
+		if err != nil {
+			return err
 		}
-	}()
-
-	s.Logger.Info("edge proxy listening", "addr", s.ListenAddr)
+		tlsSrv := &http.Server{
+			Addr:              s.TLSListenAddr,
+			Handler:           h,
+			ReadHeaderTimeout: 5 * time.Second,
+			TLSConfig: &tls.Config{
+				Certificates: []tls.Certificate{cert},
+				MinVersion:   tls.VersionTLS12,
+			},
+		}
+		ln, err := tls.Listen("tcp", s.TLSListenAddr, tlsSrv.TLSConfig)
+		if err != nil {
+			return err
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s.Logger.Info("edge proxy listening", "addr", s.TLSListenAddr, "tls", true, "self_signed", s.TLSCertFile == "")
+			if err := tlsSrv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errCh <- err
+			}
+		}()
+		go func() {
+			<-ctx.Done()
+			shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = tlsSrv.Shutdown(shutCtx)
+		}()
+	}
 
 	select {
 	case <-ctx.Done():
-		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		return srv.Shutdown(shutCtx)
+		wg.Wait()
+		return nil
 	case err := <-errCh:
 		return err
 	}
@@ -83,6 +135,22 @@ func (s *Server) Handler() http.Handler {
 		ray := newRayID()
 		w.Header().Set("GF-Ray", ray)
 		w.Header().Set("X-Powered-By", "Greenflare")
+
+		clientIP := parseRemoteIP(r.RemoteAddr)
+		if s.Limiter != nil && !s.Limiter.Allow(clientIP) {
+			w.Header().Set("Retry-After", "1")
+			http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
+			return
+		}
+
+		if s.WAF != nil {
+			if action, ruleName := s.WAF.Load().Evaluate(r, clientIP); action == WAFBlock {
+				w.Header().Set("GF-WAF-Action", "block")
+				w.Header().Set("GF-WAF-Rule", ruleName)
+				http.Error(w, "blocked by greenflare waf", http.StatusForbidden)
+				return
+			}
+		}
 
 		originHost, ok := s.Snapshots.Load().ProxiedOrigin(host)
 		if !ok {
@@ -118,12 +186,21 @@ func (s *Server) Handler() http.Handler {
 		}
 
 		rp := httputil.NewSingleHostReverseProxy(targetURL)
+		if s.OriginInsecure {
+			rp.Transport = &http.Transport{
+				TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+			}
+		}
 		origDirector := rp.Director
 		rp.Director = func(req *http.Request) {
 			origDirector(req)
 			req.Host = r.Host
 			req.Header.Set("X-Forwarded-Host", r.Host)
-			req.Header.Set("X-Forwarded-Proto", "http")
+			if r.TLS != nil {
+				req.Header.Set("X-Forwarded-Proto", "https")
+			} else {
+				req.Header.Set("X-Forwarded-Proto", "http")
+			}
 		}
 		rp.ErrorHandler = func(rw http.ResponseWriter, req *http.Request, err error) {
 			http.Error(rw, "bad gateway: "+err.Error(), http.StatusBadGateway)
@@ -191,6 +268,14 @@ func parseMaxAge(cc string) time.Duration {
 		}
 	}
 	return 0
+}
+
+func parseRemoteIP(addr string) net.IP {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	return net.ParseIP(host)
 }
 
 func newRayID() string {

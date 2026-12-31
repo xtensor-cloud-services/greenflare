@@ -42,6 +42,8 @@ func main() {
 		err = runRecord(os.Args[2:])
 	case "rule":
 		err = runRule(os.Args[2:])
+	case "waf":
+		err = runWAF(os.Args[2:])
 	case "email":
 		err = runEmail(os.Args[2:])
 	case "cache":
@@ -73,6 +75,7 @@ Usage:
   greenflare zone      <create|list|delete|revisions|rollback|export|import> ...
   greenflare record    <add|list|delete> ...
   greenflare rule      <add|list|delete> ...
+  greenflare waf       <add|list|delete> ...
   greenflare email     <setup-dns|route|send|logs> ...
   greenflare cache     purge [--server ...] [--json]
   greenflare analytics <timeseries|top|logs> [--server ...] [--json]
@@ -96,6 +99,12 @@ func runServe(args []string) error {
 	listen := fs.String("listen", ":1053", "DNS listen address")
 	httpAddr := fs.String("http", ":8080", "Control panel HTTP listen address")
 	proxyAddr := fs.String("proxy", ":8081", "Green-Cloud HTTP edge proxy address (empty disables)")
+	proxyTLSAddr := fs.String("proxy-tls", "", "Green-Cloud HTTPS edge proxy address (e.g. :8444)")
+	tlsCert := fs.String("tls-cert", "", "TLS certificate path (self-signed if empty)")
+	tlsKey := fs.String("tls-key", "", "TLS private key path (self-signed if empty)")
+	originInsecure := fs.Bool("proxy-origin-insecure", false, "Skip TLS verification for HTTPS origins")
+	httpRateLimit := fs.Int("http-rate-limit", 60, "Per-IP HTTP proxy rate limit (RPS, 0 disables)")
+	httpRateBurst := fs.Int("http-rate-burst", 120, "Per-IP HTTP proxy burst")
 	dohAddr := fs.String("doh", "", "DNS-over-HTTPS HTTP listen address (e.g. :8443)")
 	smtpAddr := fs.String("smtp", "", "Inbound SMTP email routing listen address (e.g. :2525)")
 	smtpRelay := fs.String("smtp-relay", "", "Optional SMTP relay host:port for outbound/forwarded mail")
@@ -111,6 +120,7 @@ func runServe(args []string) error {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	snapshots := gfdns.NewSnapshotStore()
 	policies := policy.NewPolicyStore()
+	wafStore := proxy.NewWAFStore()
 	emailRoutes := email.NewRouteStore()
 
 	var st *store.SQLiteStore
@@ -134,6 +144,13 @@ func runServe(args []string) error {
 			return err
 		}
 		if err := policies.Swap(rules); err != nil {
+			return err
+		}
+		wafRules, err := st.ListHTTPRules(context.Background())
+		if err != nil {
+			return err
+		}
+		if err := wafStore.Swap(wafRules); err != nil {
 			return err
 		}
 		routes, err := st.ListEmailRoutes(context.Background())
@@ -187,8 +204,14 @@ func runServe(args []string) error {
 				errCh <- err
 			}
 		}()
-		if *proxyAddr != "" {
+		if *proxyAddr != "" || *proxyTLSAddr != "" {
 			proxySrv := proxy.NewServer(*proxyAddr, snapshots, logger)
+			proxySrv.TLSListenAddr = *proxyTLSAddr
+			proxySrv.TLSCertFile = *tlsCert
+			proxySrv.TLSKeyFile = *tlsKey
+			proxySrv.OriginInsecure = *originInsecure
+			proxySrv.WAF = wafStore
+			proxySrv.Limiter = policy.NewRateLimiter(*httpRateLimit, *httpRateBurst)
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
@@ -222,7 +245,7 @@ func runServe(args []string) error {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			control.SyncLoop(ctx, *controlURL, *apiToken, snapshots, policies, 5*time.Second, logger)
+			control.SyncLoop(ctx, *controlURL, *apiToken, snapshots, policies, wafStore, 5*time.Second, logger)
 		}()
 	}
 
@@ -230,6 +253,7 @@ func runServe(args []string) error {
 		ctrlSrv := control.NewServer(*httpAddr, st, snapshots, policies, cache, dnsSrv.Stats, logger)
 		ctrlSrv.APIToken = *apiToken
 		ctrlSrv.Collector = collector
+		ctrlSrv.WAF = wafStore
 		ctrlSrv.EmailRoutes = emailRoutes
 		ctrlSrv.EmailSender = email.NewSender(*smtpRelay, st)
 		wg.Add(1)
@@ -926,6 +950,70 @@ func runEmail(args []string) error {
 		}
 	default:
 		return fmt.Errorf("unknown email subcommand %q", sub)
+	}
+	return nil
+}
+
+func runWAF(args []string) error {
+	if len(args) < 1 {
+		return fmt.Errorf("usage: greenflare waf <add|list|delete> ...")
+	}
+	sub := args[0]
+	fs := flag.NewFlagSet("waf", flag.ExitOnError)
+	server, token, jsonOut := addCommonFlags(fs)
+	prio := fs.Int("priority", 100, "Rule priority (lower runs first)")
+	_ = fs.Parse(args[1:])
+
+	c := newAPIClient(*server, *token)
+	switch sub {
+	case "add":
+		if fs.NArg() < 5 {
+			return fmt.Errorf("usage: greenflare waf add <name> <ip|path|method|ua|header> <exact|prefix|contains|cidr> <pattern> <block|allow>")
+		}
+		var rule store.HTTPRule
+		err := c.do(http.MethodPost, "/api/v1/waf/rules", map[string]any{
+			"priority": *prio,
+			"name":     fs.Arg(0),
+			"field":    fs.Arg(1),
+			"operator": fs.Arg(2),
+			"pattern":  fs.Arg(3),
+			"action":   fs.Arg(4),
+		}, &rule)
+		if err != nil {
+			return err
+		}
+		if *jsonOut {
+			return printJSON(rule)
+		}
+		fmt.Printf("created waf rule %d: %s (%s %s %s -> %s)\n", rule.ID, rule.Name, rule.Field, rule.Operator, rule.Pattern, rule.Action)
+	case "list":
+		var rules []store.HTTPRule
+		if err := c.do(http.MethodGet, "/api/v1/waf/rules", nil, &rules); err != nil {
+			return err
+		}
+		if *jsonOut {
+			return printJSON(rules)
+		}
+		for _, r := range rules {
+			fmt.Printf("%d\tprio=%d\t%s\t%s:%s:%s\t%s\n", r.ID, r.Priority, r.Name, r.Field, r.Operator, r.Pattern, r.Action)
+		}
+	case "delete":
+		if fs.NArg() < 1 {
+			return fmt.Errorf("waf rule id is required")
+		}
+		id, err := strconv.ParseInt(fs.Arg(0), 10, 64)
+		if err != nil {
+			return fmt.Errorf("invalid waf rule id %q", fs.Arg(0))
+		}
+		if err := c.do(http.MethodDelete, fmt.Sprintf("/api/v1/waf/rules/%d", id), nil, nil); err != nil {
+			return err
+		}
+		if *jsonOut {
+			return printJSON(map[string]any{"deleted_id": id})
+		}
+		fmt.Printf("deleted waf rule %d\n", id)
+	default:
+		return fmt.Errorf("unknown waf subcommand %q", sub)
 	}
 	return nil
 }

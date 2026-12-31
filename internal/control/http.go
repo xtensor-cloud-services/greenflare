@@ -17,6 +17,7 @@ import (
 	gfdns "github.com/greenflare/greenflare/internal/dns"
 	"github.com/greenflare/greenflare/internal/email"
 	"github.com/greenflare/greenflare/internal/policy"
+	"github.com/greenflare/greenflare/internal/proxy"
 	"github.com/greenflare/greenflare/internal/store"
 )
 
@@ -29,6 +30,7 @@ type Server struct {
 	Store       store.Store
 	Snapshots   *gfdns.SnapshotStore
 	Policies    *policy.PolicyStore
+	WAF         *proxy.WAFStore
 	EmailRoutes *email.RouteStore
 	EmailSender *email.Sender
 	Cache       *gfdns.ShardedCache
@@ -88,6 +90,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/rules", s.auth(s.handleListRules))
 	mux.HandleFunc("POST /api/v1/rules", s.auth(s.handleCreateRule))
 	mux.HandleFunc("DELETE /api/v1/rules/{id}", s.auth(s.handleDeleteRule))
+
+	mux.HandleFunc("GET /api/v1/waf/rules", s.auth(s.handleListWAFRules))
+	mux.HandleFunc("POST /api/v1/waf/rules", s.auth(s.handleCreateWAFRule))
+	mux.HandleFunc("DELETE /api/v1/waf/rules/{id}", s.auth(s.handleDeleteWAFRule))
 
 	mux.HandleFunc("GET /api/v1/audit", s.auth(s.handleListAudit))
 	mux.HandleFunc("POST /api/v1/cache/purge", s.auth(s.handlePurgeCache))
@@ -770,6 +776,89 @@ func (s *Server) handleListEmailLogs(w http.ResponseWriter, r *http.Request) {
 		logs = []store.EmailLog{}
 	}
 	writeJSON(w, http.StatusOK, logs)
+}
+
+func (s *Server) reloadWAF(ctx context.Context) error {
+	if s.WAF == nil {
+		return nil
+	}
+	rules, err := s.Store.ListHTTPRules(ctx)
+	if err != nil {
+		return err
+	}
+	return s.WAF.Swap(rules)
+}
+
+func (s *Server) handleListWAFRules(w http.ResponseWriter, r *http.Request) {
+	rules, err := s.Store.ListHTTPRules(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if rules == nil {
+		rules = []store.HTTPRule{}
+	}
+	writeJSON(w, http.StatusOK, rules)
+}
+
+func (s *Server) handleCreateWAFRule(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Priority int    `json:"priority"`
+		Name     string `json:"name"`
+		Field    string `json:"field"`
+		Operator string `json:"operator"`
+		Pattern  string `json:"pattern"`
+		Action   string `json:"action"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	if body.Name == "" || body.Field == "" || body.Operator == "" || body.Pattern == "" || body.Action == "" {
+		writeErr(w, http.StatusBadRequest, "name, field, operator, pattern, and action are required")
+		return
+	}
+	rule, err := s.Store.CreateHTTPRule(r.Context(), store.HTTPRule{
+		Priority: body.Priority,
+		Name:     body.Name,
+		Field:    body.Field,
+		Operator: body.Operator,
+		Pattern:  body.Pattern,
+		Action:   body.Action,
+		Enabled:  true,
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := s.reloadWAF(r.Context()); err != nil {
+		_ = s.Store.DeleteHTTPRule(r.Context(), rule.ID)
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.audit(r.Context(), "create_waf_rule", rule.Name, rule.Field+" "+rule.Operator+" "+rule.Pattern+" -> "+rule.Action)
+	writeJSON(w, http.StatusCreated, rule)
+}
+
+func (s *Server) handleDeleteWAFRule(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid rule id")
+		return
+	}
+	if err := s.Store.DeleteHTTPRule(r.Context(), id); errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "waf rule not found")
+		return
+	} else if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := s.reloadWAF(r.Context()); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.audit(r.Context(), "delete_waf_rule", strconv.FormatInt(id, 10), "")
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

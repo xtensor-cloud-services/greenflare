@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	gfdns "github.com/greenflare/greenflare/internal/dns"
+	"github.com/greenflare/greenflare/internal/policy"
 	"github.com/greenflare/greenflare/internal/store"
 )
 
@@ -66,5 +67,73 @@ func TestGreenCloudProxyAndCache(t *testing.T) {
 	}
 	if originHits.Load() != 1 {
 		t.Fatalf("expected 1 origin hit, got %d", originHits.Load())
+	}
+}
+
+func TestWAFAndHTTPRateLimitAndTLS(t *testing.T) {
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer origin.Close()
+
+	snaps := gfdns.NewSnapshotStore()
+	_ = snaps.Swap([]store.Zone{
+		{
+			ID:   1,
+			Name: "waf.local.",
+			Records: []store.Record{
+				{Name: "app.waf.local.", Type: "CNAME", Content: strings.TrimPrefix(origin.URL, "http://"), Proxied: true},
+			},
+		},
+	})
+
+	waf := NewWAFStore()
+	err := waf.Swap([]store.HTTPRule{
+		{Priority: 10, Name: "allow health", Field: "path", Operator: "exact", Pattern: "/admin/health", Action: "allow", Enabled: true},
+		{Priority: 20, Name: "block admin", Field: "path", Operator: "prefix", Pattern: "/admin", Action: "block", Enabled: true},
+		{Priority: 30, Name: "block curl", Field: "ua", Operator: "contains", Pattern: "badbot", Action: "block", Enabled: true},
+	})
+	if err != nil {
+		t.Fatalf("waf swap: %v", err)
+	}
+
+	srv := NewServer(":0", snaps, nil)
+	srv.WAF = waf
+	srv.Limiter = policy.NewRateLimiter(5, 5)
+	h := srv.Handler()
+
+	// Blocked path -> 403
+	req := httptest.NewRequest(http.MethodGet, "/admin/users", nil)
+	req.Host = "app.waf.local"
+	req.RemoteAddr = "198.51.100.10:1234"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on blocked path, got %d", rec.Code)
+	}
+
+	// Allowed exception -> 200
+	req = httptest.NewRequest(http.MethodGet, "/admin/health", nil)
+	req.Host = "app.waf.local"
+	req.RemoteAddr = "198.51.100.10:1234"
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on allowed path, got %d", rec.Code)
+	}
+
+	// Rate limit exceeded -> 429
+	for i := 0; i < 4; i++ {
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+	}
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 after burst, got %d", rec.Code)
+	}
+
+	// Self-signed TLS cert generation works
+	cert, err := loadOrGenerateTLS("", "")
+	if err != nil || len(cert.Certificate) == 0 {
+		t.Fatalf("expected generated self-signed cert, got err=%v", err)
 	}
 }

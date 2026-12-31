@@ -82,6 +82,18 @@ type EmailLog struct {
 	CreatedAt time.Time
 }
 
+type HTTPRule struct {
+	ID        int64
+	Priority  int
+	Name      string
+	Field     string
+	Operator  string
+	Pattern   string
+	Action    string
+	Enabled   bool
+	CreatedAt time.Time
+}
+
 type Store interface {
 	Close() error
 	CreateZone(ctx context.Context, name string) (Zone, error)
@@ -110,6 +122,10 @@ type Store interface {
 	DeleteEmailRoute(ctx context.Context, id int64) error
 	AppendEmailLog(ctx context.Context, entry EmailLog) error
 	ListEmailLogs(ctx context.Context, limit int) ([]EmailLog, error)
+
+	CreateHTTPRule(ctx context.Context, rule HTTPRule) (HTTPRule, error)
+	ListHTTPRules(ctx context.Context) ([]HTTPRule, error)
+	DeleteHTTPRule(ctx context.Context, id int64) error
 
 	LoadSnapshotData(ctx context.Context) ([]Zone, error)
 }

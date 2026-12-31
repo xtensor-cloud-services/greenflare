@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Greenflare — Self-hosted DNS, Edge Proxy &amp; Email Router</title>
+  <meta name="description" content="Single-binary Go alternative for authoritative/forwarding DNS, DoH, HTTP/HTTPS edge proxying, WAF, and email routing." />
+  <style>
+    :root {
+      --bg: #09090b;
+      --card: #0f0f12;
+      --muted-bg: #18181b;
+      --border: #27272a;
+      --fg: #fafafa;
+      --muted: #a1a1aa;
+      --accent: #22c55e;
+      --accent-soft: rgba(34, 197, 94, 0.12);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; text-decoration: none; }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(9, 9, 11, 0.85);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 12px var(--accent);
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .nav-links a:hover { color: var(--fg); }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 16px;
+      border-radius: 7px;
+      font-size: 14px;
+      font-weight: 500;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--fg);
+      cursor: pointer;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #052e16;
+      border-color: transparent;
+      font-weight: 600;
+    }
+    .btn:hover { opacity: 0.9; }
+    main {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+    .hero {
+      padding: 72px 0 56px;
+      display: grid;
+      gap: 24px;
+      max-width: 780px;
+    }
+    .pill {
+      width: fit-content;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-family: var(--mono);
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid rgba(34, 197, 94, 0.25);
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(32px, 5vw, 52px);
+      line-height: 1.1;
+      letter-spacing: -0.035em;
+      font-weight: 700;
+    }
+    .subtitle {
+      margin: 0;
+      font-size: 17px;
+      color: var(--muted);
+      max-width: 640px;
+    }
+    .code-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .code-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--muted-bg);
+      font-size: 12px;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+    pre {
+      margin: 0;
+      padding: 16px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 13px;
+      line-height: 1.55;
+      color: #e4e4e7;
+    }
+    .copy-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 5px;
+      padding: 3px 9px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .copy-btn:hover { color: var(--fg); border-color: #52525b; }
+    section { padding: 48px 0; border-top: 1px solid var(--border); }
+    h2 {
+      margin: 0 0 8px;
+      font-size: 24px;
+      letter-spacing: -0.02em;
+    }
+    .sec-desc { margin: 0 0 28px; color: var(--muted); font-size: 15px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+    }
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 16px;
+      font-weight: 600;
+    }
+    .card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 24px;
+      max-width: 1120px;
+      margin: 40px auto 0;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav">
+      <a href="#" class="brand"><span class="dot"></span>Greenflare</a>
+      <div class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#quickstart">Quickstart</a>
+        <a href="#cli">CLI</a>
+        <a href="https://github.com/xtensor-cloud-services/greenflare" target="_blank" rel="noreferrer">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="hero">
+      <span class="pill">Go &middot; Single Binary &middot; SQLite WAL</span>
+      <h1>Self-hosted DNS, HTTP edge proxy, and email router.</h1>
+      <p class="subtitle">
+        Run your own authoritative DNS, DNS-over-HTTPS, TLS-terminating HTTP reverse proxy with WAF &amp; rate limiting, and inbound/outbound email routing from one binary — or split into a control plane and edge nodes.
+      </p>
+      <div style="display:flex;gap:12px;flex-wrap:wrap">
+        <a class="btn btn-primary" href="#quickstart">Get Started</a>
+        <a class="btn" href="https://github.com/xtensor-cloud-services/greenflare" target="_blank" rel="noreferrer">View on GitHub</a>
+      </div>
+
+      <div class="code-box" style="margin-top:8px">
+        <div class="code-head">
+          <span>terminal</span>
+          <button class="copy-btn" onclick="copyText('git clone https://github.com/xtensor-cloud-services/greenflare.git\ncd greenflare\ngo build -o greenflare ./cmd/greenflare\n./greenflare serve --proxy-tls :8444 --doh :8443', this)">Copy</button>
+        </div>
+        <pre>git clone https://github.com/xtensor-cloud-services/greenflare.git
+cd greenflare
+go build -o greenflare ./cmd/greenflare
+./greenflare serve --proxy-tls :8444 --doh :8443</pre>
+      </div>
+    </div>
+
+    <section id="features">
+      <h2>Core Capabilities</h2>
+      <p class="sec-desc">Everything runs in-memory on the hot path using atomic snapshots, backed by SQLite.</p>
+      <div class="grid">
+        <div class="card">
+          <h3>DNS &amp; DoH</h3>
+          <p>Lock-free domain trie for authoritative zones (A, AAAA, CNAME, MX, TXT, NS, wildcards), upstream forwarding, sharded TTL cache, and RFC 8484 DNS-over-HTTPS.</p>
+        </div>
+        <div class="card">
+          <h3>HTTP / HTTPS Edge Proxy</h3>
+          <p>Route proxied hostnames to HTTP or HTTPS origins, terminate TLS with your certs or an auto-generated dev cert, and cache GET responses via Cache-Control.</p>
+        </div>
+        <div class="card">
+          <h3>DNS Firewall &amp; HTTP WAF</h3>
+          <p>Per-IP token-bucket rate limiting on both DNS and HTTP, domain/CIDR DNS block &amp; sinkhole rules, and HTTP WAF rules matching path, IP, UA, method, or headers.</p>
+        </div>
+        <div class="card">
+          <h3>Zone Revisions &amp; BIND</h3>
+          <p>Every zone edit creates an immutable revision with one-click rollback. Import and export standard RFC 1035 BIND zone files from the UI, CLI, or API.</p>
+        </div>
+        <div class="card">
+          <h3>Email Routing &amp; Sending</h3>
+          <p>Provision MX, SPF, and DMARC records in one command, forward inbound SMTP mail by alias or catch-all, and send outbound mail with delivery logs.</p>
+        </div>
+        <div class="card">
+          <h3>Control / Edge Split</h3>
+          <p>Run <code>--mode all</code> on one box, or deploy <code>--mode control</code> and multiple <code>--mode edge</code> nodes syncing snapshots via ETag.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="quickstart">
+      <h2>Quickstart</h2>
+      <p class="sec-desc">Start the server and open the embedded dashboard at <code>http://localhost:8080</code>.</p>
+      <div class="code-box">
+        <div class="code-head">
+          <span>serve</span>
+          <button class="copy-btn" onclick="copyText('./greenflare serve --listen :1053 --http :8080 --proxy :8081 --proxy-tls :8444', this)">Copy</button>
+        </div>
+        <pre>./greenflare serve --listen :1053 --http :8080 --proxy :8081 --proxy-tls :8444</pre>
+      </div>
+    </section>
+
+    <section id="cli">
+      <h2>CLI &amp; Automation</h2>
+      <p class="sec-desc">Every management command talks to the HTTP API and supports <code>--json</code> for scripting and agents.</p>
+      <div class="code-box">
+        <div class="code-head">
+          <span>cli examples</span>
+          <button class="copy-btn" onclick="copyText('./greenflare zone create example.com --json\n./greenflare record add example.com api A 127.0.0.1:9000 --proxied --json\n./greenflare waf add block-admin path prefix /admin block --json\n./greenflare rule add block-ads suffix ads.example.com block --json\n./greenflare email setup-dns example.com --json\n./greenflare status --json', this)">Copy</button>
+        </div>
+        <pre>./greenflare zone create example.com --json
+./greenflare record add example.com api A 127.0.0.1:9000 --proxied --json
+./greenflare waf add block-admin path prefix /admin block --json
+./greenflare rule add block-ads suffix ads.example.com block --json
+./greenflare email setup-dns example.com --json
+./greenflare status --json</pre>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>Greenflare</span>
+    <div style="display:flex;gap:16px">
+      <a href="https://github.com/xtensor-cloud-services/greenflare" target="_blank" rel="noreferrer">GitHub</a>
+      <a href="https://github.com/xtensor-cloud-services/greenflare/blob/main/TODO.md" target="_blank" rel="noreferrer">Roadmap</a>
+    </div>
+  </footer>
+
+  <script>
+    function copyText(text, btn) {
+      navigator.clipboard.writeText(text).then(() => {
+        const orig = btn.textContent;
+        btn.textContent = 'Copied';
+        setTimeout(() => btn.textContent = orig, 1500);
+      });
+    }
+  </script>
+</body>
+</html>

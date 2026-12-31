@@ -24,6 +24,7 @@ Default ports:
 - `:8081` — HTTP reverse proxy (pass `--proxy ""` to disable)
 
 Optional listeners:
+- `--proxy-tls :8444` — HTTPS reverse proxy (`--tls-cert` / `--tls-key`, or self-signed cert if omitted)
 - `--doh :8443` — DNS-over-HTTPS (`/dns-query`)
 - `--smtp :2525` — Inbound SMTP forwarder (`--smtp-relay host:port` to relay through an upstream SMTP server)
 
@@ -54,6 +55,10 @@ Commands talk to the running HTTP API (`http://127.0.0.1:8080` by default). Set 
 ./greenflare rule add block-ads suffix ads.example.com block --priority 10
 ./greenflare rule add sinkhole-bad exact bad.example.com sinkhole --target 127.0.0.1
 ./greenflare rule list
+
+# HTTP WAF rules
+./greenflare waf add block-admin path prefix /admin block --priority 10
+./greenflare waf list
 
 # Email
 ./greenflare email setup-dns example.com
@@ -96,6 +101,7 @@ Edge nodes poll `/api/v1/edge/snapshot` with `If-None-Match` and keep serving th
 - `GET /api/v1/zones/{id}/revisions`, `POST /api/v1/zones/{id}/rollback`
 - `GET /api/v1/zones/{id}/export`, `POST /api/v1/zones/{id}/import`, `POST /api/v1/zones/{id}/email-dns`
 - `GET/POST /api/v1/rules`, `DELETE /api/v1/rules/{id}`
+- `GET/POST /api/v1/waf/rules`, `DELETE /api/v1/waf/rules/{id}`
 - `GET/POST /api/v1/email/routes`, `DELETE /api/v1/email/routes/{id}`
 - `POST /api/v1/email/send`, `GET /api/v1/email/logs`
 - `GET /api/v1/stats`, `/api/v1/analytics/timeseries`, `/api/v1/analytics/top`, `/api/v1/analytics/logs`
