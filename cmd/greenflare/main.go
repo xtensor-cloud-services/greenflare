@@ -44,6 +44,8 @@ func main() {
 		err = runRule(os.Args[2:])
 	case "waf":
 		err = runWAF(os.Args[2:])
+	case "ddos":
+		err = runDDoS(os.Args[2:])
 	case "email":
 		err = runEmail(os.Args[2:])
 	case "cache":
@@ -76,6 +78,7 @@ Usage:
   greenflare record    <add|list|delete> ...
   greenflare rule      <add|list|delete> ...
   greenflare waf       <add|list|delete> ...
+  greenflare ddos      <status|under-attack|unban> ...
   greenflare email     <setup-dns|route|send|logs> ...
   greenflare cache     purge [--server ...] [--json]
   greenflare analytics <timeseries|top|logs> [--server ...] [--json]
@@ -105,6 +108,7 @@ func runServe(args []string) error {
 	originInsecure := fs.Bool("proxy-origin-insecure", false, "Skip TLS verification for HTTPS origins")
 	httpRateLimit := fs.Int("http-rate-limit", 60, "Per-IP HTTP proxy rate limit (RPS, 0 disables)")
 	httpRateBurst := fs.Int("http-rate-burst", 120, "Per-IP HTTP proxy burst")
+	underAttack := fs.Bool("under-attack", false, "Enable Under-Attack JS challenge mode on HTTP proxy")
 	dohAddr := fs.String("doh", "", "DNS-over-HTTPS HTTP listen address (e.g. :8443)")
 	smtpAddr := fs.String("smtp", "", "Inbound SMTP email routing listen address (e.g. :2525)")
 	smtpRelay := fs.String("smtp-relay", "", "Optional SMTP relay host:port for outbound/forwarded mail")
@@ -121,6 +125,8 @@ func runServe(args []string) error {
 	snapshots := gfdns.NewSnapshotStore()
 	policies := policy.NewPolicyStore()
 	wafStore := proxy.NewWAFStore()
+	shield := proxy.NewDDoSShield(3, 60*time.Second)
+	shield.SetUnderAttack(*underAttack)
 	emailRoutes := email.NewRouteStore()
 
 	var st *store.SQLiteStore
@@ -212,6 +218,7 @@ func runServe(args []string) error {
 			proxySrv.OriginInsecure = *originInsecure
 			proxySrv.WAF = wafStore
 			proxySrv.Limiter = policy.NewRateLimiter(*httpRateLimit, *httpRateBurst)
+			proxySrv.Shield = shield
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
@@ -254,6 +261,7 @@ func runServe(args []string) error {
 		ctrlSrv.APIToken = *apiToken
 		ctrlSrv.Collector = collector
 		ctrlSrv.WAF = wafStore
+		ctrlSrv.Shield = shield
 		ctrlSrv.EmailRoutes = emailRoutes
 		ctrlSrv.EmailSender = email.NewSender(*smtpRelay, st)
 		wg.Add(1)
@@ -1014,6 +1022,57 @@ func runWAF(args []string) error {
 		fmt.Printf("deleted waf rule %d\n", id)
 	default:
 		return fmt.Errorf("unknown waf subcommand %q", sub)
+	}
+	return nil
+}
+
+func runDDoS(args []string) error {
+	if len(args) < 1 {
+		return fmt.Errorf("usage: greenflare ddos <status|under-attack|unban> ...")
+	}
+	sub := args[0]
+	fs := flag.NewFlagSet("ddos", flag.ExitOnError)
+	server, token, jsonOut := addCommonFlags(fs)
+	_ = fs.Parse(args[1:])
+
+	c := newAPIClient(*server, *token)
+	switch sub {
+	case "status":
+		var st proxy.DDoSStatus
+		if err := c.do(http.MethodGet, "/api/v1/ddos/status", nil, &st); err != nil {
+			return err
+		}
+		if *jsonOut {
+			return printJSON(st)
+		}
+		fmt.Printf("under_attack=%v mitigated=%d active_bans=%d\n", st.UnderAttack, st.MitigatedTotal, len(st.ActiveBans))
+	case "under-attack":
+		if fs.NArg() < 1 {
+			return fmt.Errorf("usage: greenflare ddos under-attack <on|off>")
+		}
+		enabled := strings.ToLower(fs.Arg(0)) == "on" || fs.Arg(0) == "true"
+		var res map[string]bool
+		if err := c.do(http.MethodPost, "/api/v1/ddos/under-attack", map[string]bool{"enabled": enabled}, &res); err != nil {
+			return err
+		}
+		if *jsonOut {
+			return printJSON(res)
+		}
+		fmt.Printf("under_attack=%v\n", res["under_attack"])
+	case "unban":
+		if fs.NArg() < 1 {
+			return fmt.Errorf("ip is required")
+		}
+		var res map[string]string
+		if err := c.do(http.MethodPost, "/api/v1/ddos/unban", map[string]string{"ip": fs.Arg(0)}, &res); err != nil {
+			return err
+		}
+		if *jsonOut {
+			return printJSON(res)
+		}
+		fmt.Printf("unbanned %s\n", fs.Arg(0))
+	default:
+		return fmt.Errorf("unknown ddos subcommand %q", sub)
 	}
 	return nil
 }

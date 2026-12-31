@@ -130,11 +130,21 @@ func (s *Server) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 		}
 	}
 
-	if s.Limiter != nil && !s.Limiter.Allow(clientIP) {
+	if s.Limiter != nil && (!s.Limiter.Allow(clientIP) || !s.Limiter.AllowSubnet(clientIP)) {
 		m := new(dns.Msg)
 		m.SetRcode(r, dns.RcodeRefused)
 		_ = w.WriteMsg(m)
 		logEntry("ratelimit")
+		return
+	}
+
+	// Mitigate UDP ANY amplification (RFC 8482 style): force TCP retry via TC=1.
+	if q.Qtype == dns.TypeANY && w.RemoteAddr() != nil && w.RemoteAddr().Network() == "udp" {
+		m := new(dns.Msg)
+		m.SetReply(r)
+		m.Truncated = true
+		_ = w.WriteMsg(m)
+		logEntry("blocked")
 		return
 	}
 
@@ -176,17 +186,17 @@ func (s *Server) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 		m.Authoritative = true
 		if len(res.Answers) > 0 {
 			m.Answer = res.Answers
-			_ = w.WriteMsg(m)
+			writeDNSResp(w, m)
 			logEntry("auth")
 			return
 		}
 		if !res.FoundName {
 			m.Rcode = dns.RcodeNameError
-			_ = w.WriteMsg(m)
+			writeDNSResp(w, m)
 			logEntry("nxdomain")
 			return
 		}
-		_ = w.WriteMsg(m)
+		writeDNSResp(w, m)
 		logEntry("auth")
 		return
 	}
@@ -218,6 +228,18 @@ func (s *Server) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 	resp.Id = r.Id
 	_ = w.WriteMsg(resp)
 	logEntry("upstream")
+}
+
+func writeDNSResp(w dns.ResponseWriter, m *dns.Msg) {
+	if w.RemoteAddr() != nil && w.RemoteAddr().Network() == "udp" {
+		if m.Len() > 1232 {
+			m.Truncated = true
+			m.Answer = nil
+			m.Ns = nil
+			m.Extra = nil
+		}
+	}
+	_ = w.WriteMsg(m)
 }
 
 func (s *Server) refreshUpstream(r *dns.Msg) {

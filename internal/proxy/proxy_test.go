@@ -137,3 +137,71 @@ func TestWAFAndHTTPRateLimitAndTLS(t *testing.T) {
 		t.Fatalf("expected generated self-signed cert, got err=%v", err)
 	}
 }
+
+func TestDDoSShieldAutoBanAndUnderAttack(t *testing.T) {
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("origin ok"))
+	}))
+	defer origin.Close()
+
+	snaps := gfdns.NewSnapshotStore()
+	_ = snaps.Swap([]store.Zone{
+		{
+			ID:   1,
+			Name: "ddos.local.",
+			Records: []store.Record{
+				{Name: "app.ddos.local.", Type: "CNAME", Content: strings.TrimPrefix(origin.URL, "http://"), Proxied: true},
+			},
+		},
+	})
+
+	shield := NewDDoSShield(2, 30_000_000_000)
+	srv := NewServer(":0", snaps, nil)
+	srv.Shield = shield
+	srv.Limiter = policy.NewRateLimiter(1, 1)
+	h := srv.Handler()
+
+	// 1st request passes, 2nd & 3rd trip rate limit -> 2 violations -> auto-ban
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Host = "app.ddos.local"
+	req.RemoteAddr = "203.0.113.50:5555"
+
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	h.ServeHTTP(httptest.NewRecorder(), req)
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("GF-DDoS-Action") != "jail" {
+		t.Fatalf("expected jailed 429, got %d (%s)", rec.Code, rec.Header().Get("GF-DDoS-Action"))
+	}
+
+	// Unban & test Under-Attack JS challenge + clearance cookie
+	shield.Unban("203.0.113.50")
+	shield.SetUnderAttack(true)
+	srv.Limiter = nil
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 challenge in under-attack mode, got %d", rec.Code)
+	}
+
+	// Complete challenge POST -> receives gf_clearance cookie
+	postReq := httptest.NewRequest(http.MethodPost, "/__gf_challenge?next=/", nil)
+	postReq.Host = "app.ddos.local"
+	postReq.RemoteAddr = "203.0.113.50:5555"
+	postRec := httptest.NewRecorder()
+	h.ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusFound || len(postRec.Result().Cookies()) == 0 {
+		t.Fatalf("expected 302 with clearance cookie, got %d", postRec.Code)
+	}
+
+	// Subsequent request with cookie passes to origin
+	req.AddCookie(postRec.Result().Cookies()[0])
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 with valid clearance cookie, got %d", rec.Code)
+	}
+}

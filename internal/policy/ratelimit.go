@@ -46,7 +46,24 @@ func (rl *RateLimiter) Allow(ip net.IP) bool {
 	if rl == nil || ip == nil {
 		return true
 	}
-	key := ip.String()
+	return rl.allowKey(ip.String())
+}
+
+func (rl *RateLimiter) AllowSubnet(ip net.IP) bool {
+	if rl == nil || ip == nil {
+		return true
+	}
+	return rl.allowKey(subnetKey(ip))
+}
+
+func subnetKey(ip net.IP) string {
+	if v4 := ip.To4(); v4 != nil {
+		return v4.Mask(net.CIDRMask(24, 32)).String() + "/24"
+	}
+	return ip.Mask(net.CIDRMask(48, 128)).String() + "/48"
+}
+
+func (rl *RateLimiter) allowKey(key string) bool {
 	shard := rl.shardFor(key)
 	now := time.Now()
 

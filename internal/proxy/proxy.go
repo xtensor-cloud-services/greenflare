@@ -35,9 +35,11 @@ type Server struct {
 	TLSCertFile    string
 	TLSKeyFile     string
 	OriginInsecure bool
+	MaxBodyBytes   int64
 	Snapshots      *gfdns.SnapshotStore
 	WAF            *WAFStore
 	Limiter        *policy.RateLimiter
+	Shield         *DDoSShield
 	Logger         *slog.Logger
 
 	mu    sync.RWMutex
@@ -66,6 +68,10 @@ func (s *Server) Start(ctx context.Context) error {
 			Addr:              s.ListenAddr,
 			Handler:           h,
 			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       15 * time.Second,
+			WriteTimeout:      30 * time.Second,
+			IdleTimeout:       60 * time.Second,
+			MaxHeaderBytes:    64 << 10,
 		}
 		wg.Add(1)
 		go func() {
@@ -92,6 +98,10 @@ func (s *Server) Start(ctx context.Context) error {
 			Addr:              s.TLSListenAddr,
 			Handler:           h,
 			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       15 * time.Second,
+			WriteTimeout:      30 * time.Second,
+			IdleTimeout:       60 * time.Second,
+			MaxHeaderBytes:    64 << 10,
 			TLSConfig: &tls.Config{
 				Certificates: []tls.Certificate{cert},
 				MinVersion:   tls.VersionTLS12,
@@ -137,7 +147,18 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("X-Powered-By", "Greenflare")
 
 		clientIP := parseRemoteIP(r.RemoteAddr)
-		if s.Limiter != nil && !s.Limiter.Allow(clientIP) {
+		if s.Shield != nil && s.Shield.IsBanned(clientIP) {
+			s.Shield.RecordMitigation()
+			w.Header().Set("GF-DDoS-Action", "jail")
+			http.Error(w, "ip temporarily banned", http.StatusTooManyRequests)
+			return
+		}
+
+		if s.Limiter != nil && (!s.Limiter.Allow(clientIP) || !s.Limiter.AllowSubnet(clientIP)) {
+			if s.Shield != nil {
+				s.Shield.RecordMitigation()
+				s.Shield.RecordViolation(clientIP)
+			}
 			w.Header().Set("Retry-After", "1")
 			http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
 			return
@@ -145,11 +166,27 @@ func (s *Server) Handler() http.Handler {
 
 		if s.WAF != nil {
 			if action, ruleName := s.WAF.Load().Evaluate(r, clientIP); action == WAFBlock {
+				if s.Shield != nil {
+					s.Shield.RecordMitigation()
+				}
 				w.Header().Set("GF-WAF-Action", "block")
 				w.Header().Set("GF-WAF-Rule", ruleName)
 				http.Error(w, "blocked by greenflare waf", http.StatusForbidden)
 				return
 			}
+		}
+
+		if s.Shield != nil && s.Shield.UnderAttack() && !s.Shield.CheckClearance(r, clientIP) {
+			s.Shield.ServeChallenge(w, r, clientIP)
+			return
+		}
+
+		maxBody := s.MaxBodyBytes
+		if maxBody <= 0 {
+			maxBody = 10 << 20
+		}
+		if r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 		}
 
 		originHost, ok := s.Snapshots.Load().ProxiedOrigin(host)

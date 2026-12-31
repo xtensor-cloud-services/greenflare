@@ -31,6 +31,7 @@ type Server struct {
 	Snapshots   *gfdns.SnapshotStore
 	Policies    *policy.PolicyStore
 	WAF         *proxy.WAFStore
+	Shield      *proxy.DDoSShield
 	EmailRoutes *email.RouteStore
 	EmailSender *email.Sender
 	Cache       *gfdns.ShardedCache
@@ -94,6 +95,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/waf/rules", s.auth(s.handleListWAFRules))
 	mux.HandleFunc("POST /api/v1/waf/rules", s.auth(s.handleCreateWAFRule))
 	mux.HandleFunc("DELETE /api/v1/waf/rules/{id}", s.auth(s.handleDeleteWAFRule))
+
+	mux.HandleFunc("GET /api/v1/ddos/status", s.auth(s.handleDDoSStatus))
+	mux.HandleFunc("POST /api/v1/ddos/under-attack", s.auth(s.handleDDoSUnderAttack))
+	mux.HandleFunc("POST /api/v1/ddos/unban", s.auth(s.handleDDoSUnban))
 
 	mux.HandleFunc("GET /api/v1/audit", s.auth(s.handleListAudit))
 	mux.HandleFunc("POST /api/v1/cache/purge", s.auth(s.handlePurgeCache))
@@ -859,6 +864,44 @@ func (s *Server) handleDeleteWAFRule(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r.Context(), "delete_waf_rule", strconv.FormatInt(id, 10), "")
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleDDoSStatus(w http.ResponseWriter, r *http.Request) {
+	if s.Shield == nil {
+		writeJSON(w, http.StatusOK, proxy.DDoSStatus{})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Shield.Status())
+}
+
+func (s *Server) handleDDoSUnderAttack(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	if s.Shield != nil {
+		s.Shield.SetUnderAttack(body.Enabled)
+	}
+	s.audit(r.Context(), "ddos_under_attack", strconv.FormatBool(body.Enabled), "")
+	writeJSON(w, http.StatusOK, map[string]bool{"under_attack": body.Enabled})
+}
+
+func (s *Server) handleDDoSUnban(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IP string `json:"ip"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.IP) == "" {
+		writeErr(w, http.StatusBadRequest, "ip is required")
+		return
+	}
+	if s.Shield != nil {
+		s.Shield.Unban(body.IP)
+	}
+	s.audit(r.Context(), "ddos_unban", body.IP, "")
+	writeJSON(w, http.StatusOK, map[string]string{"status": "unbanned"})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

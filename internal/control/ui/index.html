@@ -409,6 +409,23 @@
     <div id="tab-rules" style="display:none">
       <div style="display:grid;gap:16px">
         <div class="card">
+          <div class="card-header">
+            <span class="card-title">DDoS Protection</span>
+            <div class="row">
+              <span class="badge badge-muted" id="ddos-mitigated">Mitigated: 0</span>
+              <span class="badge badge-muted" id="ddos-ua-badge">Under Attack: OFF</span>
+              <button class="btn btn-outline" id="ddos-ua-btn" onclick="toggleUnderAttack()">Enable Under-Attack Mode</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <table>
+              <thead><tr><th>Jailed IP</th><th>Expires At</th><th></th></tr></thead>
+              <tbody id="ddos-bans-body"><tr><td colspan="3" class="muted">No active IP bans.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
           <div class="card-header"><span class="card-title">DNS Firewall &amp; Sinkhole Rules</span></div>
           <div class="card-body">
             <form class="row" style="margin-bottom:14px" onsubmit="createRule(event)">
@@ -616,7 +633,7 @@
       }
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      if (name === 'rules') { loadRules(); loadWAFRules(); }
+      if (name === 'rules') { loadDDoS(); loadRules(); loadWAFRules(); }
       if (name === 'email') loadEmail();
       if (name === 'analytics') loadAnalytics();
       if (name === 'audit') loadAudit();
@@ -804,6 +821,58 @@
         document.getElementById('rev-drawer').style.display = 'none';
         await loadZones();
         await loadStats();
+      } catch (err) { showErr(err.message); }
+    }
+
+    let underAttackEnabled = false;
+
+    async function loadDDoS() {
+      try {
+        const st = await api('/api/v1/ddos/status');
+        underAttackEnabled = !!st.under_attack;
+        document.getElementById('ddos-mitigated').textContent = `Mitigated: ${st.mitigated_total ?? 0}`;
+        const badge = document.getElementById('ddos-ua-badge');
+        const btn = document.getElementById('ddos-ua-btn');
+        if (underAttackEnabled) {
+          badge.textContent = 'Under Attack: ON';
+          badge.className = 'badge badge-red';
+          btn.textContent = 'Disable Under-Attack Mode';
+        } else {
+          badge.textContent = 'Under Attack: OFF';
+          badge.className = 'badge badge-muted';
+          btn.textContent = 'Enable Under-Attack Mode';
+        }
+        const bans = st.active_bans || [];
+        const tbody = document.getElementById('ddos-bans-body');
+        tbody.innerHTML = bans.length ? bans.map(b => `
+          <tr>
+            <td class="mono">${b.ip}</td>
+            <td class="muted mono">${new Date(b.expires_at).toLocaleTimeString()}</td>
+            <td style="text-align:right"><button class="btn btn-outline" onclick="unbanIP('${b.ip}')">Unban</button></td>
+          </tr>
+        `).join('') : '<tr><td colspan="3" class="muted">No active IP bans.</td></tr>';
+      } catch (err) { showErr(err.message); }
+    }
+
+    async function toggleUnderAttack() {
+      try {
+        await api('/api/v1/ddos/under-attack', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({enabled: !underAttackEnabled})
+        });
+        await loadDDoS();
+      } catch (err) { showErr(err.message); }
+    }
+
+    async function unbanIP(ip) {
+      try {
+        await api('/api/v1/ddos/unban', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ip})
+        });
+        await loadDDoS();
       } catch (err) { showErr(err.message); }
     }
 
